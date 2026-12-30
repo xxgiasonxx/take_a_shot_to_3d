@@ -1,0 +1,90 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# Flutter/Dart additional generated files
+.flutter-plugins
+android/local.properties
+
+# Models and inference artifacts (too large for git; fetched/pushed separately)
+*.onnx
+*.onnx.data
+*.npy
+*.npz
+*.pt
+*.pth
+*.pb
+*.tflite
+*.safetensors
+/poc/generated/
+
+# Python / POC environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.python-version
+
+# Local agent/tool state and design references
+.commandcode/
+.refs/
+Gemini_Generated_Image_*.jpeg
+
+# Local secrets and signing material
+.env
+.env.local
+.env.*.local
+key.properties
+*.keystore
+*.jks
+
+# OS/editor noise
+Thumbs.db
