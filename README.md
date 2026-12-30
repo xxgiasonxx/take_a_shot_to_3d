@@ -112,6 +112,15 @@ adb shell ls -lh /sdcard/Android/data/com.takeashot.take_a_shot_to_3d/files/mode
 
 正式給使用者的方案建議首次啟動時從 HTTPS 下載 INT8 模型（約 414 MiB）到 App support 目錄的 `models/`（App 已會搜尋此路徑），下載完即可離線使用；若上 Google Play，則改用 Play Asset Delivery。兩者都尚未接入。
 
+### GitHub Actions 自動建置 APK
+
+`.github/workflows/build-apk.yml` 會在 push 到 `main`／`master`、`v*` tag、pull request，或手動 `workflow_dispatch` 時自動建置 Android release APK：
+
+- 安裝 Flutter 3.50.0、Temurin JDK 17、Android SDK（`platforms;android-36`、CMake 3.22.1、NDK 28.2.13676358），並快取 Gradle。
+- 執行 `flutter pub get`、`flutter analyze`、`flutter test`。
+- 執行 `flutter build apk --release`，將 `build/app/outputs/flutter-apk/app-release.apk` 上傳為 artifact `take-a-shot-to-3d-apk`，並在 job summary 記錄 SHA-256。
+- APK 目前使用 `android/app/build.gradle.kts` 內建的 debug signing，只適合測試／sideload，不是 Play 商店正式簽章；且 APK 不含模型權重，安裝後仍需手動推送模型或等待首次下載功能實作。
+
 ## 驗證
 
 單元測試：
