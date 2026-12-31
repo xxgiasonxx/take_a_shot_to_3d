@@ -85,8 +85,10 @@ class TripoSRPipeline {
   final int chunkSize;
 
   Future<TripoSRResult> generate({
-    required String photoAsset,
-    required String maskAsset,
+    String photoAsset = 'assets/images/dog_beach.jpg',
+    String maskAsset = 'assets/images/dog_mask.png',
+    Uint8List? photoBytes,
+    Uint8List? maskBytes,
     required int gridResolution,
     required String precision,
     required void Function(TripoSRProgress) onProgress,
@@ -158,10 +160,15 @@ class TripoSRPipeline {
       );
 
       final preprocessWatch = Stopwatch()..start();
-      final input = await prepareTripoSRInputFromAssets(
-        photoAsset: photoAsset,
-        maskAsset: maskAsset,
-      );
+      final input = (photoBytes != null && maskBytes != null)
+          ? await prepareTripoSRInputFromBytes(
+              photoBytes: photoBytes,
+              maskBytes: maskBytes,
+            )
+          : await prepareTripoSRInputFromAssets(
+              photoAsset: photoAsset,
+              maskAsset: maskAsset,
+            );
       preprocessWatch.stop();
       timings['preprocess'] = preprocessWatch.elapsedMicroseconds / 1e6;
       report(TripoSRStage.preprocess, 0.08, '前處理完成');
@@ -186,10 +193,12 @@ class TripoSRPipeline {
 
       report(TripoSRStage.encode, 0.12, 'TripoSR 編碼中');
       final encoderWatch = Stopwatch()..start();
-      final inputTensor = await OrtValue.fromList(
-        input.tensor,
-        [1, 3, input.size, input.size],
-      );
+      final inputTensor = await OrtValue.fromList(input.tensor, [
+        1,
+        3,
+        input.size,
+        input.size,
+      ]);
       Map<String, OrtValue> encoderOutputs;
       try {
         encoderOutputs = await encoder.run({
@@ -464,9 +473,7 @@ class TripoSRPipeline {
     }
     final raw = _asFloat32List(flat);
     if (raw.length < count * 4) {
-      throw TripoSRException(
-        '解碼器輸出大小不符：${raw.length}（預期 ${count * 4}）',
-      );
+      throw TripoSRException('解碼器輸出大小不符：${raw.length}（預期 ${count * 4}）');
     }
     return raw;
   }

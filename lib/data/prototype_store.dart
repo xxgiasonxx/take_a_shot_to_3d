@@ -30,6 +30,7 @@ class LibraryItem {
     this.modelAsset,
     this.modelPath,
     this.sourceAsset,
+    this.sourceBytes,
   });
 
   final String id;
@@ -48,6 +49,7 @@ class LibraryItem {
   final String? modelAsset;
   final String? modelPath;
   final String? sourceAsset;
+  final Uint8List? sourceBytes;
 
   bool get isReady => status == LibraryStatus.ready;
   String get sizeLabel => formatBytes(bytes);
@@ -123,10 +125,9 @@ class PrototypeStore extends ChangeNotifier {
 
   List<LibraryItem> get items => List.unmodifiable(_items);
 
-  String precision =
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-          ? 'INT8'
-          : 'FP16';
+  String precision = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? 'INT8'
+      : 'FP16';
   int resolution = 128;
   String themeChoice = '淺色';
 

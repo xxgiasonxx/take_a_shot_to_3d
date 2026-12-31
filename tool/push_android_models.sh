@@ -14,9 +14,16 @@ if [ ! -f "${MODELS_DIR}/triposr_decoder_single.onnx" ]; then
   exit 1
 fi
 
+if [ ! -f "${MODELS_DIR}/u2netp.onnx" ]; then
+  echo "找不到前景分割模型：${MODELS_DIR}/u2netp.onnx" >&2
+  echo "請下載：https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx" >&2
+  exit 1
+fi
+
 "${ADB}" wait-for-device
 "${ADB}" shell mkdir -p "${REMOTE}"
 "${ADB}" push "${MODELS_DIR}/triposr_decoder_single.onnx" "${REMOTE}/"
+"${ADB}" push "${MODELS_DIR}/u2netp.onnx" "${REMOTE}/"
 
 case "${MODE}" in
   fp16)

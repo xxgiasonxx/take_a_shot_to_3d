@@ -442,6 +442,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         child: _FeaturedCard(
                           item: featured,
                           onTap: () => _openItem(featured),
+                          onDelete: () => _deleteWithUndo(featured),
                         ),
                       ),
                     ),
@@ -517,6 +518,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             item: item,
                             onTap: () => _openItem(item),
                             onLongPress: () => _deleteWithUndo(item),
+                            onDelete: () => _deleteWithUndo(item),
                             onToggleFavorite: () {
                               HapticFeedback.selectionClick();
                               store.toggleFavorite(item.id);
@@ -558,10 +560,15 @@ class _LibraryPageState extends State<LibraryPage> {
 }
 
 class _FeaturedCard extends StatelessWidget {
-  const _FeaturedCard({required this.item, required this.onTap});
+  const _FeaturedCard({
+    required this.item,
+    required this.onTap,
+    required this.onDelete,
+  });
 
   final LibraryItem item;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -723,7 +730,14 @@ class _FeaturedCard extends StatelessWidget {
                       height: 162,
                       child: Transform.rotate(
                         angle: -0.12,
-                        child: art == null
+                        child: item.sourceBytes != null
+                            ? ClipOval(
+                                child: Image.memory(
+                                  item.sourceBytes!,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            : art == null
                             ? const SizedBox.shrink()
                             : item.id == 'dog-128'
                             ? Image.asset(art, fit: BoxFit.contain)
@@ -733,6 +747,17 @@ class _FeaturedCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ),
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: _LibraryActionButton(
+                  icon: Icons.delete_outline_rounded,
+                  color: AppColors.cream,
+                  background: const Color(0x66040A07),
+                  label: '刪除 ${item.name}',
+                  onTap: onDelete,
                 ),
               ),
               Positioned(
@@ -839,12 +864,14 @@ class _LibraryCard extends StatelessWidget {
     required this.item,
     required this.onTap,
     required this.onLongPress,
+    required this.onDelete,
     required this.onToggleFavorite,
   });
 
   final LibraryItem item;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback onDelete;
   final VoidCallback onToggleFavorite;
 
   @override
@@ -886,8 +913,29 @@ class _LibraryCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (ready && item.thumbAsset != null)
+                    if (ready && item.sourceBytes != null)
+                      Image.memory(item.sourceBytes!, fit: BoxFit.cover)
+                    else if (ready && item.thumbAsset != null)
                       Image.asset(item.thumbAsset!, fit: BoxFit.cover)
+                    else if (item.sourceBytes != null)
+                      ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: generating ? 6 : 2,
+                          sigmaY: generating ? 6 : 2,
+                        ),
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.mode(
+                            generating
+                                ? const Color(0x990B1712)
+                                : const Color(0xBFE6DDCC),
+                            BlendMode.multiply,
+                          ),
+                          child: Image.memory(
+                            item.sourceBytes!,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      )
                     else if (item.sourceAsset != null)
                       ImageFiltered(
                         imageFilter: ImageFilter.blur(
@@ -1008,29 +1056,76 @@ class _LibraryCard extends StatelessWidget {
                   label: ready ? '3D' : (generating ? '生成中' : '重試'),
                   danger: failed,
                 ),
-                const SizedBox(height: 9),
-                if (ready)
-                  PressableScale(
-                    onTap: onToggleFavorite,
-                    pressedScale: 0.86,
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        item.favorite
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ready) ...[
+                      _LibraryActionButton(
+                        icon: item.favorite
                             ? Icons.favorite_rounded
                             : Icons.favorite_border_rounded,
-                        size: 15,
                         color: item.favorite
                             ? AppColors.orange
                             : AppColors.onPaperFaint,
+                        label: item.favorite ? '取消最愛' : '加入最愛',
+                        onTap: onToggleFavorite,
                       ),
+                      const SizedBox(width: 2),
+                    ],
+                    _LibraryActionButton(
+                      icon: Icons.delete_outline_rounded,
+                      color: AppColors.orangeDeep,
+                      background: const Color(0x1FC9552E),
+                      label: '刪除 ${item.name}',
+                      onTap: onDelete,
                     ),
-                  )
-                else
-                  const SizedBox(height: 17),
+                  ],
+                ),
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryActionButton extends StatelessWidget {
+  const _LibraryActionButton({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.onTap,
+    this.background,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: PressableScale(
+          onTap: onTap,
+          pressedScale: 0.86,
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: background ?? const Color(0x00000000),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 16, color: color),
+          ),
         ),
       ),
     );

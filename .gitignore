@@ -88,3 +88,10 @@ key.properties
 
 # OS/editor noise
 Thumbs.db
+
+# presentation
+presentation/
+
+# example bird
+*bird*
+images.jpg

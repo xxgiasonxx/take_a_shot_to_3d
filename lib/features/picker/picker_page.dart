@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:take_a_shot_to_3d/app/theme.dart';
 import 'package:take_a_shot_to_3d/data/prototype_store.dart';
 import 'package:take_a_shot_to_3d/features/generating/generating_page.dart';
+import 'package:take_a_shot_to_3d/shared/widgets/photo_preview.dart';
 import 'package:take_a_shot_to_3d/shared/widgets/studio_widgets.dart';
 
 enum _PickTool { add, exclude }
@@ -25,18 +26,30 @@ class _PickerPin {
 }
 
 class PickerPage extends StatefulWidget {
-  const PickerPage({super.key});
+  const PickerPage({
+    super.key,
+    this.photoBytes,
+    this.maskBytes,
+    this.maskOverlayBytes,
+    this.initialName,
+  });
+
+  final Uint8List? photoBytes;
+  final Uint8List? maskBytes;
+  final Uint8List? maskOverlayBytes;
+  final String? initialName;
+
+  bool get hasPhoto => photoBytes != null && maskBytes != null;
 
   @override
   State<PickerPage> createState() => _PickerPageState();
 }
 
 class _PickerPageState extends State<PickerPage> {
-  static const double _photoAspect = 1171 / 1357;
+  static const double _defaultPhotoAspect = 1171 / 1357;
 
-  final TextEditingController _nameController = TextEditingController(
-    text: '沙灘狗',
-  );
+  late final TextEditingController _nameController;
+  double _photoAspect = _defaultPhotoAspect;
 
   bool _showAdvanced = false;
   bool _maskVisible = true;
@@ -50,6 +63,34 @@ class _PickerPageState extends State<PickerPage> {
   ].toList();
 
   bool get _hasPositive => _pins.any((pin) => pin.positive);
+
+  bool get _hasSelection => widget.hasPhoto || _hasPositive;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: widget.initialName ?? (widget.hasPhoto ? '我的 3D 模型' : '沙灘狗'),
+    );
+    if (widget.hasPhoto) {
+      _pins.clear();
+      _maskVisible = true;
+      _resolvePhotoAspect();
+    }
+  }
+
+  Future<void> _resolvePhotoAspect() async {
+    try {
+      final codec = await ui.instantiateImageCodec(widget.photoBytes!);
+      final frame = await codec.getNextFrame();
+      final width = frame.image.width;
+      final height = frame.image.height;
+      frame.image.dispose();
+      codec.dispose();
+      if (!mounted || width <= 0 || height <= 0) return;
+      setState(() => _photoAspect = width / height);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -116,7 +157,7 @@ class _PickerPageState extends State<PickerPage> {
   }
 
   void _startGenerating() {
-    if (!_hasPositive) return;
+    if (!_hasSelection) return;
     HapticFeedback.mediumImpact();
     final name = _nameController.text.trim().isEmpty
         ? '未命名 3D 模型'
@@ -128,6 +169,8 @@ class _PickerPageState extends State<PickerPage> {
           name: name,
           gridResolution: store.resolution,
           precision: store.precision,
+          photoBytes: widget.photoBytes,
+          maskBytes: widget.maskBytes,
         ),
       ),
     );
@@ -154,7 +197,7 @@ class _PickerPageState extends State<PickerPage> {
                 fit: StackFit.expand,
                 children: [
                   ImageFiltered(
-                    imageFilter: ImageFilter.blur(sigmaX: 17, sigmaY: 17),
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 17, sigmaY: 17),
                     child: Transform.scale(
                       scale: 1.12,
                       child: ColorFiltered(
@@ -162,8 +205,9 @@ class _PickerPageState extends State<PickerPage> {
                           Color(0xB3040A07),
                           BlendMode.multiply,
                         ),
-                        child: Image.asset(
-                          'assets/images/dog_beach.jpg',
+                        child: PhotoPreview(
+                          assetPath: 'assets/images/dog_beach.jpg',
+                          bytes: widget.photoBytes,
                           fit: BoxFit.cover,
                         ),
                       ),
@@ -260,7 +304,11 @@ class _PickerPageState extends State<PickerPage> {
                                   child: _PhotoStage(
                                     size: Size(width, height),
                                     pins: _pins,
-                                    maskVisible: _maskVisible && _hasPositive,
+                                    photoBytes: widget.photoBytes,
+                                    maskOverlayBytes: widget.maskOverlayBytes,
+                                    maskVisible: widget.hasPhoto
+                                        ? true
+                                        : (_maskVisible && _hasPositive),
                                     showChips: !compact,
                                     onTap: (local) =>
                                         _addPinAt(local, Size(width, height)),
@@ -284,7 +332,7 @@ class _PickerPageState extends State<PickerPage> {
                             store: store,
                             nameController: _nameController,
                             showAdvanced: _showAdvanced,
-                            hasSelection: _hasPositive,
+                            hasSelection: _hasSelection,
                             activeTool: _activeTool,
                             canUndo: _pins.isNotEmpty,
                             canClear: _pins.isNotEmpty,
@@ -295,7 +343,7 @@ class _PickerPageState extends State<PickerPage> {
                               HapticFeedback.selectionClick();
                               setState(() => _showAdvanced = !_showAdvanced);
                             },
-                            onGenerate: _hasPositive ? _startGenerating : null,
+                            onGenerate: _hasSelection ? _startGenerating : null,
                           ),
                         ),
                       ),
@@ -315,6 +363,8 @@ class _PhotoStage extends StatelessWidget {
   const _PhotoStage({
     required this.size,
     required this.pins,
+    required this.photoBytes,
+    required this.maskOverlayBytes,
     required this.maskVisible,
     required this.showChips,
     required this.onTap,
@@ -322,6 +372,8 @@ class _PhotoStage extends StatelessWidget {
 
   final Size size;
   final List<_PickerPin> pins;
+  final Uint8List? photoBytes;
+  final Uint8List? maskOverlayBytes;
   final bool maskVisible;
   final bool showChips;
   final ValueChanged<Offset> onTap;
@@ -347,16 +399,24 @@ class _PhotoStage extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.asset('assets/images/dog_beach.jpg', fit: BoxFit.cover),
+              PhotoPreview(
+                assetPath: 'assets/images/dog_beach.jpg',
+                bytes: photoBytes,
+                fit: BoxFit.cover,
+              ),
               if (maskVisible) ...[
-                Image.asset(
-                  'assets/images/dog_mask_fill.png',
-                  fit: BoxFit.cover,
-                ),
-                Image.asset(
-                  'assets/images/dog_mask_edge.png',
-                  fit: BoxFit.cover,
-                ),
+                if (maskOverlayBytes != null)
+                  Image.memory(maskOverlayBytes!, fit: BoxFit.cover)
+                else if (photoBytes == null) ...[
+                  Image.asset(
+                    'assets/images/dog_mask_fill.png',
+                    fit: BoxFit.cover,
+                  ),
+                  Image.asset(
+                    'assets/images/dog_mask_edge.png',
+                    fit: BoxFit.cover,
+                  ),
+                ],
               ],
               const DecoratedBox(
                 decoration: BoxDecoration(

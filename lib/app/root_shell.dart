@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:take_a_shot_to_3d/app/theme.dart';
@@ -37,10 +38,22 @@ class _RootShellState extends State<RootShell> {
     setState(() => _index = index);
   }
 
-  void _openPicker() {
+  void _openPicker({
+    required Uint8List photoBytes,
+    required Uint8List maskBytes,
+    required Uint8List maskOverlayBytes,
+  }) {
     HapticFeedback.selectionClick();
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const PickerPage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PickerPage(
+          photoBytes: photoBytes,
+          maskBytes: maskBytes,
+          maskOverlayBytes: maskOverlayBytes,
+          initialName: kIsWeb ? '藍色小鳥' : '我的 3D 模型',
+        ),
+      ),
+    );
   }
 
   void _openRecentViewer() {

@@ -4,6 +4,7 @@ import 'package:take_a_shot_to_3d/app/prototype_config.dart';
 import 'package:take_a_shot_to_3d/app/theme.dart';
 import 'package:take_a_shot_to_3d/data/prototype_store.dart';
 import 'package:take_a_shot_to_3d/features/viewer/model_stage.dart';
+import 'package:take_a_shot_to_3d/shared/widgets/photo_preview.dart';
 import 'package:take_a_shot_to_3d/shared/widgets/studio_widgets.dart';
 
 class ViewerArgs {
@@ -14,6 +15,7 @@ class ViewerArgs {
     this.modelPath,
     required this.sourceAsset,
     required this.thumbAsset,
+    this.sourceBytes,
     required this.triangles,
     required this.vertexCount,
     required this.bytes,
@@ -32,6 +34,7 @@ class ViewerArgs {
   final String? modelPath;
   final String sourceAsset;
   final String thumbAsset;
+  final Uint8List? sourceBytes;
   final int triangles;
   final int vertexCount;
   final int bytes;
@@ -91,6 +94,7 @@ class ViewerArgs {
         modelPath: item.modelPath,
         sourceAsset: item.sourceAsset ?? 'assets/images/dog_beach.jpg',
         thumbAsset: item.thumbAsset ?? 'assets/images/dog_thumb.jpg',
+        sourceBytes: item.sourceBytes,
         triangles: item.triangles,
         vertexCount: item.vertexCount,
         bytes: item.bytes,
@@ -100,6 +104,27 @@ class ViewerArgs {
         initialYaw: -0.65,
         initialPitch: 0.16,
         initialZoom: 1.0,
+        favorite: item.favorite,
+      );
+    }
+    if (item.modelAsset != null) {
+      final isAvocado = item.id == 'avocado-128';
+      return ViewerArgs(
+        itemId: item.id,
+        name: item.name,
+        modelAsset: item.modelAsset,
+        sourceAsset: item.sourceAsset ?? 'assets/images/dog_beach.jpg',
+        thumbAsset: item.thumbAsset ?? 'assets/images/dog_thumb.jpg',
+        sourceBytes: item.sourceBytes,
+        triangles: item.triangles,
+        vertexCount: item.vertexCount,
+        bytes: item.bytes,
+        gridResolution: item.gridResolution,
+        precision: item.precision,
+        timeLabel: item.timeLabel,
+        initialYaw: -0.65,
+        initialPitch: isAvocado ? 0.18 : 0.16,
+        initialZoom: isAvocado ? 1.08 : 1.0,
         favorite: item.favorite,
       );
     }
@@ -1078,7 +1103,11 @@ class _InfoSheet extends StatelessWidget {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(15),
-                  child: Image.asset(args.sourceAsset, fit: BoxFit.cover),
+                  child: PhotoPreview(
+                    assetPath: args.sourceAsset,
+                    bytes: args.sourceBytes,
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),

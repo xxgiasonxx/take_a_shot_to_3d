@@ -10,6 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_onnxruntime: ^1.10.0
+  image: ^4.15.1
+  image_picker: ^1.2.4
   material_ui: ^1.14.0
   path_provider: ^2.1.7
 

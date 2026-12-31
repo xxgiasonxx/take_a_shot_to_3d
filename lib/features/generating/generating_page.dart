@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:take_a_shot_to_3d/app/theme.dart';
 import 'package:take_a_shot_to_3d/data/prototype_store.dart';
 import 'package:take_a_shot_to_3d/features/generating/triposr_pipeline.dart';
+import 'package:take_a_shot_to_3d/features/viewer/glb_mesh.dart';
 import 'package:take_a_shot_to_3d/features/viewer/viewer_page.dart';
 import 'package:take_a_shot_to_3d/shared/widgets/studio_widgets.dart';
 
@@ -17,12 +19,16 @@ class GeneratingPage extends StatefulWidget {
     this.freeze = false,
     this.gridResolution,
     this.precision,
+    this.photoBytes,
+    this.maskBytes,
   });
 
   final String name;
   final bool freeze;
   final int? gridResolution;
   final String? precision;
+  final Uint8List? photoBytes;
+  final Uint8List? maskBytes;
 
   @override
   State<GeneratingPage> createState() => _GeneratingPageState();
@@ -71,9 +77,13 @@ class _GeneratingPageState extends State<GeneratingPage> {
       _stageMessage = '';
     });
     try {
+      if (kIsWeb) {
+        await _runWebDemoGeneration(token, grid, precision);
+        return;
+      }
       final result = await const TripoSRPipeline().generate(
-        photoAsset: 'assets/images/dog_beach.jpg',
-        maskAsset: 'assets/images/dog_mask.png',
+        photoBytes: widget.photoBytes,
+        maskBytes: widget.maskBytes,
         gridResolution: grid,
         precision: precision,
         cancelToken: token,
@@ -93,8 +103,13 @@ class _GeneratingPageState extends State<GeneratingPage> {
         progress: 1,
         favorite: false,
         modelPath: result.modelPath,
-        sourceAsset: 'assets/images/dog_beach.jpg',
-        thumbAsset: 'assets/images/dog_thumb.jpg',
+        sourceAsset: widget.photoBytes == null
+            ? 'assets/images/dog_beach.jpg'
+            : null,
+        sourceBytes: widget.photoBytes,
+        thumbAsset: widget.photoBytes == null
+            ? 'assets/images/dog_thumb.jpg'
+            : null,
         triangles: result.triangleCount,
         vertexCount: result.vertexCount,
         bytes: result.glbBytes.length,
@@ -126,16 +141,72 @@ class _GeneratingPageState extends State<GeneratingPage> {
     }
   }
 
+  Future<void> _runWebDemoGeneration(
+    TripoSRCancelToken token,
+    int grid,
+    String precision,
+  ) async {
+    const totalMs = 9000;
+    const messages = ['讀取照片與遮罩', '編碼主體特徵', '重建 3D 幾何', '封裝 GLB'];
+    final watch = Stopwatch()..start();
+    while (mounted && !token.isCancelled && !_navigated) {
+      final t = (watch.elapsedMilliseconds / totalMs).clamp(0.0, 1.0);
+      final index = t < 0.08
+          ? 0
+          : t < 0.45
+          ? 1
+          : t < 0.78
+          ? 2
+          : 3;
+      setState(() {
+        _progress = t;
+        _stageMessage = messages[index];
+      });
+      if (t >= 1) break;
+      await Future<void>.delayed(const Duration(milliseconds: 64));
+    }
+    if (!mounted || token.isCancelled || _navigated) return;
+    final data = await rootBundle.load('assets/models/bird.glb');
+    final glbBytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    final mesh = parseGlbMesh(glbBytes);
+    if (!mounted || token.isCancelled || _navigated) return;
+    final item = LibraryItem(
+      id: 'web-bird-${DateTime.now().millisecondsSinceEpoch}',
+      name: widget.name,
+      status: LibraryStatus.ready,
+      progress: 1,
+      favorite: false,
+      modelAsset: 'assets/models/bird.glb',
+      sourceAsset: 'assets/images/dog_beach.jpg',
+      sourceBytes: widget.photoBytes,
+      thumbAsset: 'assets/images/dog_thumb.jpg',
+      triangles: mesh.triangleCount,
+      vertexCount: mesh.vertexCount,
+      bytes: glbBytes.length,
+      gridResolution: grid,
+      precision: precision,
+      timeLabel: '剛剛',
+    );
+    PrototypeStore.instance.insertItem(0, item);
+    setState(() {
+      _progress = 1;
+      _running = false;
+      _stageMessage = '完成';
+    });
+    _complete(item);
+  }
+
   void _complete(LibraryItem item) {
     if (_navigated || !mounted) return;
     _navigated = true;
     HapticFeedback.mediumImpact();
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => ViewerPage(
-          args: ViewerArgs.fromItem(item),
-          openDrawer: false,
-        ),
+        builder: (_) =>
+            ViewerPage(args: ViewerArgs.fromItem(item), openDrawer: false),
       ),
     );
   }
@@ -178,9 +249,7 @@ class _GeneratingPageState extends State<GeneratingPage> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            'TripoSR ONNX · $precision · $grid³ · 全程離線 · 首次載入模型較久',
-          ),
+          content: Text('TripoSR ONNX · $precision · $grid³ · 全程離線 · 首次載入模型較久'),
         ),
       );
   }
@@ -234,11 +303,17 @@ class _GeneratingPageState extends State<GeneratingPage> {
                   Color(0x99040A07),
                   BlendMode.multiply,
                 ),
-                child: Image.asset(
-                  'assets/images/dog_beach.jpg',
-                  fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.35),
-                ),
+                child: widget.photoBytes != null
+                    ? Image.memory(
+                        widget.photoBytes!,
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, -0.35),
+                      )
+                    : Image.asset(
+                        'assets/images/dog_beach.jpg',
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, -0.35),
+                      ),
               ),
             ),
           ),
@@ -361,7 +436,10 @@ class _GeneratingPageState extends State<GeneratingPage> {
               ),
               Expanded(
                 child: _error != null
-                    ? _GenerationError(message: _error!, onRetry: _runGeneration)
+                    ? _GenerationError(
+                        message: _error!,
+                        onRetry: _runGeneration,
+                      )
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           final orbitSize = math
@@ -383,6 +461,7 @@ class _GeneratingPageState extends State<GeneratingPage> {
                                 progress: _progress,
                                 percent: percent,
                                 stageLabel: _stageLabel(stepState),
+                                photoBytes: widget.photoBytes,
                               ),
                             ),
                           );
@@ -565,12 +644,14 @@ class _GenerationOrbit extends StatelessWidget {
     required this.progress,
     required this.percent,
     required this.stageLabel,
+    this.photoBytes,
   });
 
   final double size;
   final double progress;
   final int percent;
   final String stageLabel;
+  final Uint8List? photoBytes;
 
   @override
   Widget build(BuildContext context) {
@@ -596,15 +677,25 @@ class _GenerationOrbit extends StatelessWidget {
             border: Border.all(color: const Color(0x1FF5F1E6)),
           ),
         ),
-        Transform.rotate(
-          angle: -0.12,
-          child: Image.asset(
-            'assets/images/dog_subject.png',
-            width: modelSize,
-            height: modelSize,
-            fit: BoxFit.contain,
+        if (photoBytes != null)
+          ClipOval(
+            child: Image.memory(
+              photoBytes!,
+              width: modelSize,
+              height: modelSize,
+              fit: BoxFit.cover,
+            ),
+          )
+        else
+          Transform.rotate(
+            angle: -0.12,
+            child: Image.asset(
+              'assets/images/dog_subject.png',
+              width: modelSize,
+              height: modelSize,
+              fit: BoxFit.contain,
+            ),
           ),
-        ),
         Positioned(
           bottom: size * 0.02,
           child: Row(

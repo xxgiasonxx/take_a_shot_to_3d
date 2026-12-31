@@ -116,4 +116,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('GLB · 401 KB'), findsOneWidget);
   });
+
+  testWidgets('library delete button removes an item and supports undo', (
+    tester,
+  ) async {
+    await _pumpApp(tester, LibraryPage(onCapture: () {}));
+    final deleteButton = find.byTooltip('刪除 牛油果').first;
+    expect(deleteButton, findsOneWidget);
+
+    await tester.tap(deleteButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('已刪除「牛油果」'), findsOneWidget);
+    expect(find.text('牛油果'), findsNothing);
+
+    await tester.tap(find.text('復原'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('牛油果'), findsOneWidget);
+  });
 }

@@ -11,6 +11,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'package:take_a_shot_to_3d/features/generating/triposr_pipeline.dart';
 import 'package:take_a_shot_to_3d/features/generating/triposr_sampler.dart';
+import 'package:take_a_shot_to_3d/features/segmentation/foreground_segmenter.dart';
 import 'package:take_a_shot_to_3d/features/viewer/glb_mesh.dart';
 
 class _NpyFloat32 {
@@ -55,7 +56,9 @@ String _findPocOut() {
     if (parent.path == dir.path) break;
     dir = parent;
   }
-  throw StateError('Cannot locate poc/triposr_onnx/out from ${Directory.current.path}');
+  throw StateError(
+    'Cannot locate poc/triposr_onnx/out from ${Directory.current.path}',
+  );
 }
 
 String _findModels() {
@@ -135,9 +138,7 @@ void main() {
 
   testWidgets('encoder matches POC scene codes', (tester) async {
     final models = _findModels();
-    final pocSceneCodes = _readNpy(
-      '${_findPocOut()}/scene_codes_fp16.npy',
-    );
+    final pocSceneCodes = _readNpy('${_findPocOut()}/scene_codes_fp16.npy');
     expect(pocSceneCodes.shape, [1, 3, 40, 64, 64]);
     final input = await _loadCutoutChw();
     final sceneCodes = await _runEncoder(
@@ -220,9 +221,7 @@ void main() {
       }
       for (var i = 0; i < count; i++) {
         final raw = (flat[i * 4] as num).toDouble() - 1.0;
-        volume[start + i] = math.exp(
-          raw.clamp(-50.0, 50.0).toDouble(),
-        );
+        volume[start + i] = math.exp(raw.clamp(-50.0, 50.0).toDouble());
       }
     }
     await decoder.close();
@@ -259,9 +258,7 @@ void main() {
 
   testWidgets('INT8 encoder tradeoff vs POC FP16', (tester) async {
     final models = _findModels();
-    final pocSceneCodes = _readNpy(
-      '${_findPocOut()}/scene_codes_fp16.npy',
-    );
+    final pocSceneCodes = _readNpy('${_findPocOut()}/scene_codes_fp16.npy');
     final input = await _loadCutoutChw();
     final watch = Stopwatch()..start();
     final int8Codes = await _runEncoder(
@@ -344,6 +341,50 @@ void main() {
     // ignore: avoid_print
     print(
       'VERIFY pipeline: vertices=${result.vertexCount} '
+      'triangles=${result.triangleCount} glb=${result.glbBytes.length} '
+      'elapsed=${result.elapsed.inMilliseconds}ms timings=${result.timings}',
+    );
+  });
+
+  testWidgets('photo bytes segmentation feeds real TripoSR pipeline', (
+    tester,
+  ) async {
+    final models = _findModels();
+    final photoBytes = File('assets/images/dog_beach.jpg').readAsBytesSync();
+    final segmentWatch = Stopwatch()..start();
+    final mask = await ForegroundSegmenter(modelDirectory: models)
+        .segment(photoBytes);
+    segmentWatch.stop();
+    expect(mask.width, 1171);
+    expect(mask.height, 1357);
+    expect(mask.foregroundFraction, greaterThan(0.02));
+    expect(mask.maskPng.length, greaterThan(1000));
+    expect(mask.overlayPng.length, greaterThan(1000));
+    // ignore: avoid_print
+    print(
+      'VERIFY segmentation: ${mask.width}x${mask.height} '
+      'fg=${(mask.foregroundFraction * 100).toStringAsFixed(2)}% '
+      'elapsed=${segmentWatch.elapsedMilliseconds}ms '
+      'maskPng=${mask.maskPng.length}',
+    );
+
+    final progress = <double>[];
+    final result = await TripoSRPipeline(modelDirectory: models).generate(
+      photoBytes: photoBytes,
+      maskBytes: mask.maskPng,
+      gridResolution: 128,
+      precision: 'INT8',
+      onProgress: (value) => progress.add(value.progress),
+      save: false,
+    );
+    expect(result.vertexCount, greaterThan(5000));
+    expect(result.triangleCount, greaterThan(10000));
+    final mesh = parseGlbMesh(result.glbBytes);
+    expect(mesh.vertexCount, result.vertexCount);
+    expect(progress.last, 1.0);
+    // ignore: avoid_print
+    print(
+      'VERIFY photo-bytes pipeline: vertices=${result.vertexCount} '
       'triangles=${result.triangleCount} glb=${result.glbBytes.length} '
       'elapsed=${result.elapsed.inMilliseconds}ms timings=${result.timings}',
     );

@@ -22,12 +22,7 @@ class _RgbaImage {
   final int height;
 }
 
-Future<_RgbaImage> _loadRgbaAsset(String assetPath) async {
-  final data = await rootBundle.load(assetPath);
-  final encoded = data.buffer.asUint8List(
-    data.offsetInBytes,
-    data.lengthInBytes,
-  );
+Future<_RgbaImage> _loadRgbaBytes(Uint8List encoded, String label) async {
   final codec = await ui.instantiateImageCodec(encoded);
   try {
     final frame = await codec.getNextFrame();
@@ -37,7 +32,7 @@ Future<_RgbaImage> _loadRgbaAsset(String assetPath) async {
         format: ui.ImageByteFormat.rawRgba,
       );
       if (byteData == null) {
-        throw StateError('無法讀取圖片像素：$assetPath');
+        throw StateError('無法讀取圖片像素：$label');
       }
       final bytes = byteData.buffer.asUint8List(
         byteData.offsetInBytes,
@@ -56,6 +51,15 @@ Future<_RgbaImage> _loadRgbaAsset(String assetPath) async {
   }
 }
 
+Future<_RgbaImage> _loadRgbaAsset(String assetPath) async {
+  final data = await rootBundle.load(assetPath);
+  final encoded = data.buffer.asUint8List(
+    data.offsetInBytes,
+    data.lengthInBytes,
+  );
+  return _loadRgbaBytes(encoded, assetPath);
+}
+
 Future<TripoSRInput> prepareTripoSRInputFromAssets({
   String photoAsset = 'assets/images/dog_beach.jpg',
   String maskAsset = 'assets/images/dog_mask.png',
@@ -64,6 +68,26 @@ Future<TripoSRInput> prepareTripoSRInputFromAssets({
 }) async {
   final photo = await _loadRgbaAsset(photoAsset);
   final mask = await _loadRgbaAsset(maskAsset);
+  return _preprocessPair(photo, mask, size: size, fill: fill);
+}
+
+Future<TripoSRInput> prepareTripoSRInputFromBytes({
+  required Uint8List photoBytes,
+  required Uint8List maskBytes,
+  int size = 512,
+  double fill = 0.85,
+}) async {
+  final photo = await _loadRgbaBytes(photoBytes, 'selected photo');
+  final mask = await _loadRgbaBytes(maskBytes, 'foreground mask');
+  return _preprocessPair(photo, mask, size: size, fill: fill);
+}
+
+TripoSRInput _preprocessPair(
+  _RgbaImage photo,
+  _RgbaImage mask, {
+  required int size,
+  required double fill,
+}) {
   if (photo.width != mask.width || photo.height != mask.height) {
     throw StateError(
       '照片與遮罩尺寸不一致：${photo.width}x${photo.height} vs '

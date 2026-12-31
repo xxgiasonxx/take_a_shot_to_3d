@@ -1,8 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:take_a_shot_to_3d/app/theme.dart';
+import 'package:take_a_shot_to_3d/features/capture/webcam_capture.dart';
+import 'package:take_a_shot_to_3d/features/generating/triposr_pipeline.dart';
+import 'package:take_a_shot_to_3d/features/segmentation/foreground_segmenter.dart';
 import 'package:take_a_shot_to_3d/shared/widgets/studio_widgets.dart';
+
+typedef OpenPickerWithPhoto = void Function({
+  required Uint8List photoBytes,
+  required Uint8List maskBytes,
+  required Uint8List maskOverlayBytes,
+});
 
 class CapturePage extends StatefulWidget {
   const CapturePage({
@@ -11,7 +22,7 @@ class CapturePage extends StatefulWidget {
     required this.onOpenViewer,
   });
 
-  final VoidCallback onOpenPicker;
+  final OpenPickerWithPhoto onOpenPicker;
   final VoidCallback onOpenViewer;
 
   @override
@@ -20,9 +31,61 @@ class CapturePage extends StatefulWidget {
 
 class _CapturePageState extends State<CapturePage> {
   bool _flashOn = false;
+  bool _webcamRunning = false;
+  bool _processing = false;
+  Uint8List? _frameBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (webcamSupported) _startWebcamPreview();
+  }
+
+  @override
+  void dispose() {
+    _webcamRunning = false;
+    super.dispose();
+  }
+
+  Future<void> _startWebcamPreview() async {
+    if (_webcamRunning) return;
+    _webcamRunning = true;
+    while (mounted && _webcamRunning) {
+      final frame = await captureWebcamFrame();
+      if (!mounted || !_webcamRunning) return;
+      if (frame != null) {
+        setState(() => _frameBytes = frame);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+    }
+  }
+
+  Future<Uint8List?> _captureCameraBytes() async {
+    if (webcamSupported) {
+      final latest = _frameBytes;
+      if (latest != null) return latest;
+      return captureWebcamFrame();
+    }
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 92,
+      );
+      if (picked == null) return null;
+      return await picked.readAsBytes();
+    } catch (_) {
+      _showPrototypeToast('無法開啟相機，請改用相簿選圖');
+      return null;
+    }
+  }
 
   Future<void> _handleShutter() async {
+    if (_processing) return;
     HapticFeedback.lightImpact();
+    final photoBytes = await _captureCameraBytes();
+    if (!mounted || photoBytes == null) return;
     final usePhoto = await showStudioSheet<bool>(
       context,
       builder: (sheetContext) {
@@ -45,8 +108,8 @@ class _CapturePageState extends State<CapturePage> {
               child: SizedBox(
                 height: 236,
                 width: double.infinity,
-                child: Image.asset(
-                  'assets/images/dog_beach.jpg',
+                child: Image.memory(
+                  photoBytes,
                   fit: BoxFit.cover,
                   alignment: const Alignment(0, -0.1),
                 ),
@@ -79,7 +142,72 @@ class _CapturePageState extends State<CapturePage> {
       },
     );
     if (!mounted || usePhoto != true) return;
-    widget.onOpenPicker();
+    await _processPhoto(photoBytes);
+  }
+
+  Future<void> _handleGallery() async {
+    if (_processing) return;
+    HapticFeedback.selectionClick();
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 92,
+      );
+      if (!mounted || picked == null) return;
+      final photoBytes = await picked.readAsBytes();
+      await _processPhoto(photoBytes, sourceName: picked.name);
+    } catch (error) {
+      if (!mounted) return;
+      _showPrototypeToast('無法讀取照片：$error');
+    }
+  }
+
+  Future<void> _processPhoto(
+    Uint8List photoBytes, {
+    String? sourceName,
+  }) async {
+    if (_processing) return;
+    setState(() => _processing = true);
+    try {
+      final mask = kIsWeb
+          ? await _segmentWebDemo(sourceName)
+          : await const ForegroundSegmenter().segment(photoBytes);
+      if (!mounted) return;
+      setState(() => _processing = false);
+      widget.onOpenPicker(
+        photoBytes: photoBytes,
+        maskBytes: mask.maskPng,
+        maskOverlayBytes: mask.overlayPng,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _processing = false);
+      _showPrototypeToast('$error');
+    }
+  }
+
+  Future<ForegroundMask> _segmentWebDemo(String? sourceName) async {
+    final name = (sourceName ?? '').toLowerCase();
+    if (!name.endsWith('images.jpg')) {
+      throw const TripoSRException(
+        'Web 示範請選擇 images.jpg；正式推論請使用 Android／Linux 桌面版。',
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    final mask = await rootBundle.load('assets/images/bird_mask.png');
+    final overlay = await rootBundle.load('assets/images/bird_overlay.png');
+    return ForegroundMask(
+      maskPng: mask.buffer.asUint8List(mask.offsetInBytes, mask.lengthInBytes),
+      overlayPng: overlay.buffer.asUint8List(
+        overlay.offsetInBytes,
+        overlay.lengthInBytes,
+      ),
+      width: 516,
+      height: 387,
+      foregroundFraction: 0.292,
+    );
   }
 
   void _showPrototypeToast(String message) {
@@ -101,11 +229,18 @@ class _CapturePageState extends State<CapturePage> {
           return Stack(
             fit: StackFit.expand,
             children: [
-              Image.asset(
-                'assets/images/dog_beach.jpg',
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, -0.2),
-              ),
+              if (_frameBytes != null)
+                Image.memory(
+                  _frameBytes!,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                )
+              else
+                Image.asset(
+                  'assets/images/dog_beach.jpg',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.2),
+                ),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -201,11 +336,41 @@ class _CapturePageState extends State<CapturePage> {
                 right: 14,
                 bottom: 84 + bottomInset,
                 child: _CaptureControlBoard(
-                  onOpenPicker: widget.onOpenPicker,
+                  onOpenGallery: _handleGallery,
                   onOpenViewer: widget.onOpenViewer,
                   onShutter: _handleShutter,
                 ),
               ),
+              if (_processing)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: const Color(0xCC040A07),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: AppColors.lime,
+                            ),
+                          ),
+                          SizedBox(height: 16),
+                          Text(
+                            '正在分析主體…',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.onInk,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           );
         },
@@ -330,12 +495,12 @@ class _BrandMark extends StatelessWidget {
 
 class _CaptureControlBoard extends StatelessWidget {
   const _CaptureControlBoard({
-    required this.onOpenPicker,
+    required this.onOpenGallery,
     required this.onOpenViewer,
     required this.onShutter,
   });
 
-  final VoidCallback onOpenPicker;
+  final VoidCallback onOpenGallery;
   final VoidCallback onOpenViewer;
   final VoidCallback onShutter;
 
@@ -398,7 +563,7 @@ class _CaptureControlBoard extends StatelessWidget {
                   child: _BoardSideButton(
                     icon: Icons.image_outlined,
                     label: '相簿',
-                    onTap: onOpenPicker,
+                    onTap: onOpenGallery,
                   ),
                 ),
               ),
